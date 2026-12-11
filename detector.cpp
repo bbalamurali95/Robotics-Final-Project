@@ -10,7 +10,7 @@
 #include <vector>
 
 // Tune and justify these values in your report
-const float CONF_THRESHOLD = 0.50f;
+const float CONF_THRESHOLD = 0.60f;
 const float NMS_THRESHOLD = 0.45f;
 const double MIN_PERIOD_SEC = 0.25; // Process at most ~4 frames/sec
 
