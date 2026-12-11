@@ -56,9 +56,9 @@ const std::vector<Waypoint> WAYPOINTS = {
 };
 
 // Merging & depth filter parameters
-const double MERGE_RADIUS_M = 0.6;
+const double MERGE_RADIUS_M = 1.5;
 const double MIN_VALID_DEPTH_M = 0.25;
-const double MAX_VALID_DEPTH_M = 12.0; // Tighten to your measured reliable range
+const double MAX_VALID_DEPTH_M = 8.0; // Tighten to your measured reliable range
 const size_t DEPTH_BUFFER_MAX = 40;
 
 // Global state (procedural style)
@@ -111,8 +111,8 @@ sensor_msgs::msg::Image::SharedPtr find_closest_depth(const builtin_interfaces::
         }
     }
 
-    // Reject stale depth frames more than 0.5 s away from the color image
-    if (best_diff > 500000000LL) return nullptr;
+    // Reject stale depth frames more than 0.15 s away from the color image
+    if (best_diff > 150000000LL) return nullptr;
     return best;
 }
 
@@ -121,12 +121,12 @@ double get_median_depth(const sensor_msgs::msg::Image::SharedPtr &depth_img,
     if (!depth_img || depth_img->encoding != "32FC1") return -1.0;
 
     // Sample the central 40% of the bounding box to avoid wall pixels behind the person
-    int u_min = std::max(0, static_cast<int>(bbox.center.position.x - 0.20 * bbox.size_x));
+    int u_min = std::max(0, static_cast<int>(bbox.center.position.x - 0.15 * bbox.size_x));
     int u_max = std::min(static_cast<int>(depth_img->width) - 1,
-                         static_cast<int>(bbox.center.position.x + 0.20 * bbox.size_x));
-    int v_min = std::max(0, static_cast<int>(bbox.center.position.y - 0.20 * bbox.size_y));
+                         static_cast<int>(bbox.center.position.x + 0.15 * bbox.size_x));
+    int v_min = std::max(0, static_cast<int>(bbox.center.position.y - 0.15 * bbox.size_y));
     int v_max = std::min(static_cast<int>(depth_img->height) - 1,
-                         static_cast<int>(bbox.center.position.y + 0.20 * bbox.size_y));
+                         static_cast<int>(bbox.center.position.y + 0.15 * bbox.size_y));
 
     std::vector<double> valid_depths;
     for (int v = v_min; v <= v_max; v++) {
@@ -141,7 +141,7 @@ double get_median_depth(const sensor_msgs::msg::Image::SharedPtr &depth_img,
     }
 
     if (valid_depths.empty()) return -1.0;
-    size_t mid = valid_depths.size() / 2;
+    size_t mid = valid_depths.size() / 10;
     std::nth_element(valid_depths.begin(), valid_depths.begin() + mid, valid_depths.end());
     return valid_depths[mid];
 }
@@ -151,7 +151,7 @@ void publish_markers() {
     int id = 0;
 
     for (const auto &p : people) {
-        if (p.count < 2) continue; // Ignore single-detection false positives
+        if (p.count < 3) continue; // Ignore single-detection false positives
 
         visualization_msgs::msg::Marker m;
         m.header.frame_id = "map";
@@ -285,9 +285,9 @@ int main(int argc, char **argv) {
         }
 
         // Sweep 360 deg in four 90 deg steps with a brief stationary pause after each turn
-        for (int turn = 0; turn < 4 && rclcpp::ok(); turn++) {
-            dwell_and_spin(0.6);
-            navigator.Spin(1.57);
+        for (int turn = 0; turn < 6 && rclcpp::ok(); turn++) {
+            dwell_and_spin(1.2);
+            navigator.Spin(1.05);
             wait_and_spin(navigator);
         }
     }
@@ -302,7 +302,7 @@ int main(int argc, char **argv) {
     RCLCPP_INFO(node->get_logger(), "===== FINAL DETECTED PEOPLE =====");
     int confirmed = 0;
     for (const auto &p : people) {
-        if (p.count < 2) continue;
+        if (p.count < 3) continue;
         confirmed++;
         RCLCPP_INFO(node->get_logger(), "Person %d: map (x = %.2f, y = %.2f) | detections = %d",
                     confirmed, p.x, p.y, p.count);
@@ -310,6 +310,11 @@ int main(int argc, char **argv) {
     if (confirmed == 0) {
         RCLCPP_INFO(node->get_logger(), "No confirmed people detected.");
     }
+
+    marker_pub.reset();
+    tf_listener.reset();
+    tf_buffer.reset();
+    node.reset();
 
     rclcpp::shutdown();
     return 0;
